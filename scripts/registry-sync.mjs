@@ -278,6 +278,60 @@ function getUiDir(repo) {
   return null
 }
 
+function loadItemChanges(itemName, installedSha, latestSha) {
+  const log = git(["log", "--reverse", "--format=%s", `${installedSha}..${latestSha}`, "--", `registry/soleone/${itemName}`]).trim()
+  return log ? log.split("\n") : []
+}
+
+function gitDirtyPaths(gitRoot) {
+  const out = git(["status", "--porcelain", "-z", "-uall"], gitRoot)
+  const paths = new Set()
+  const tokens = out.split("\0")
+  for (let i = 0; i < tokens.length; i++) {
+    const entry = tokens[i]
+    if (!entry) continue
+    paths.add(entry.slice(3))
+    if (entry[0] === "R" || entry[0] === "C") i++
+  }
+  return paths
+}
+
+function buildCommitMessage(items) {
+  const subject = `chore(soleone): update ${items.map((i) => i.itemName).join(", ")}`
+  const sections = items.map((item) => {
+    const range = `${item.installedSha.slice(0, 7)}..${item.latestSha.slice(0, 7)}`
+    const lines = item.changes.map((c) => `- ${c}`).join("\n")
+    return `${item.itemName} (${range}):\n${lines}`
+  })
+  return { subject, body: sections.join("\n\n") }
+}
+
+function printUpdateSummary(updated, skipped, dryRun) {
+  if (updated.length > 0) {
+    const verb = dryRun ? "Would update" : "Updated"
+    console.log(`\n${verb} ${updated.length} project${updated.length === 1 ? "" : "s"}:`)
+    for (const entry of updated) {
+      const relRepo = path.relative(os.homedir(), entry.repo.dir)
+      const shaTag = entry.commitSha ? `  [${entry.commitSha}]` : ""
+      console.log(`\n${entry.repo.name}  (~/${relRepo})${shaTag}`)
+      for (const item of entry.items) {
+        const range = `${item.installedSha.slice(0, 7)}..${item.latestSha.slice(0, 7)}`
+        console.log(`  - ${item.itemName} (${range})`)
+        for (const change of item.changes) {
+          console.log(`      ${change}`)
+        }
+      }
+    }
+  }
+
+  if (skipped.length > 0) {
+    console.log(`\nSkipped ${skipped.length} project${skipped.length === 1 ? "" : "s"}:`)
+    for (const { repo, reason } of skipped) {
+      console.log(`  - ${repo.name}: ${reason}`)
+    }
+  }
+}
+
 function runUpdate(repos, registryItems, opts) {
   const warnings = checkRegistryPushState()
   for (const w of warnings) console.warn(`Warning: ${w}`)
@@ -290,7 +344,12 @@ function runUpdate(repos, registryItems, opts) {
   const plan = results
     .map(({ repo, itemResults }) => ({
       repo,
-      behind: itemResults.filter((r) => r.state === "behind").map((r) => r.itemName),
+      behind: itemResults
+        .filter((r) => r.state === "behind")
+        .map((r) => ({
+          ...r,
+          changes: loadItemChanges(r.itemName, r.installedSha, r.latestSha),
+        })),
     }))
     .filter((entry) => entry.behind.length > 0)
 
@@ -299,21 +358,33 @@ function runUpdate(repos, registryItems, opts) {
     return
   }
 
+  const updated = []
+  const skipped = []
+
   console.log("")
   for (const { repo, behind } of plan) {
-    const targets = behind.map((name) => `@soleone/${name}`)
+    const targets = behind.map((item) => `@soleone/${item.itemName}`)
     if (opts.dryRun) {
       console.log(`[dry-run] ${repo.name}: pnpm dlx shadcn add ${targets.join(" ")} --overwrite --yes`)
+      updated.push({ repo, items: behind, commitSha: null })
+      continue
+    }
+
+    const gitRoot = git(["rev-parse", "--show-toplevel"], repo.dir).trim()
+    const stagedBefore = git(["diff", "--cached", "--name-only"], gitRoot).trim()
+    if (stagedBefore) {
+      skipped.push({ repo, reason: "has staged changes" })
       continue
     }
 
     const soleoneRel = path.relative(repo.dir, repo.soleoneDir)
     const dirtySoleone = git(["status", "--porcelain", "--", soleoneRel], repo.dir).trim()
     if (dirtySoleone) {
-      console.warn(`Skipping ${repo.name}: uncommitted changes in ${soleoneRel}`)
+      skipped.push({ repo, reason: `uncommitted changes in ${soleoneRel}` })
       continue
     }
 
+    const dirtyBefore = gitDirtyPaths(gitRoot)
     const uiRel = getUiDir(repo)
     const uiDirtyBefore = uiRel ? git(["status", "--porcelain", "--", uiRel], repo.dir).trim() : ""
 
@@ -331,7 +402,22 @@ function runUpdate(repos, registryItems, opts) {
         console.log(`  restored ${uiRel}/ (use shadcn add without --overwrite if you want ui primitive updates)`)
       }
     }
+
+    const dirtyAfter = gitDirtyPaths(gitRoot)
+    const touched = [...dirtyAfter].filter((p) => !dirtyBefore.has(p))
+    if (touched.length === 0) {
+      skipped.push({ repo, reason: "no file changes after shadcn add" })
+      continue
+    }
+
+    const { subject, body } = buildCommitMessage(behind)
+    git(["add", "--", ...touched], gitRoot)
+    git(["commit", "-m", subject, "-m", body], gitRoot)
+    const commitSha = git(["rev-parse", "--short", "HEAD"], gitRoot).trim()
+    updated.push({ repo, items: behind, commitSha })
   }
+
+  printUpdateSummary(updated, skipped, opts.dryRun)
 }
 
 const opts = parseArgs(process.argv.slice(2))
