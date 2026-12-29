@@ -100,6 +100,8 @@ from your app's global stylesheet for the upstream chat utilities.
 pnpm dev              # site on http://localhost:3001, serving public/r too
 pnpm registry:build   # rebuild public/r after changing an item; commit the result
 pnpm registry:check   # fails if public/r is out of date
+pnpm registry:status  # per-item status (current, behind N, diverged) across local repos in $SRC
+pnpm registry:update  # update behind items across local repos (supports [item...], --repo, --dry-run)
 ```
 
 To try a change in an app before pushing, point its `@soleone` entry at `http://localhost:3001/r/{name}.json`.

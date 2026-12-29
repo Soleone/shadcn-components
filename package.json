@@ -9,7 +9,9 @@
     "start": "next start -p 3001",
     "registry:build": "shadcn build",
     "typecheck": "tsc --noEmit",
-    "registry:check": "shadcn build && git diff --exit-code -- public/r"
+    "registry:check": "shadcn build && git diff --exit-code -- public/r",
+    "registry:status": "node scripts/registry-sync.mjs status",
+    "registry:update": "node scripts/registry-sync.mjs update"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
