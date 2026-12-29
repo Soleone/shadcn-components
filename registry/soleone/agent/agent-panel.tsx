@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/message-scroller"
 import {
   Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger,
-  TraceIcon, TraceLine, TraceTitle,
+  TraceDescription, TraceIcon, TraceLine, TraceTitle,
 } from "@/components/ui/trace"
 import { askUser } from "./ask-user"
 import { QuestionCard, questionOf } from "./agent-question"
@@ -209,6 +209,51 @@ function ToolStep({ tool }: { tool: AgentTool }) {
     <div className="flex min-w-0 flex-col gap-1.5">
       {step}
       <Sources sources={tool.sources} />
+    </div>
+  )
+}
+
+function ToolGroup({ tools }: { tools: AgentTool[] }) {
+  const [open, setOpen] = useState(false)
+  if (tools.length === 1) return <ToolStep tool={tools[0]} />
+
+  const running = tools.findLast((tool) => tool.status === "running")
+  const failed = tools.filter((tool) => tool.status === "error").length
+  const status = running ? "running" : failed > 0 ? "error" : undefined
+  const sameLabel = tools.every((tool) => tool.label === tools[0].label)
+
+  const title = running ? running.label : sameLabel ? tools[0].label : `${tools.length} steps`
+  const description = running
+    ? `${tools.length} steps`
+    : sameLabel
+      ? `×${tools.length}`
+      : failed > 0
+        ? `${failed} failed`
+        : undefined
+
+  const sources = tools.flatMap((tool) => tool.sources ?? [])
+  const group = (
+    <TraceCollapsible open={open} onOpenChange={setOpen}>
+      <TraceCollapsibleTrigger>
+        <TraceLine status={status}>
+          <TraceIcon>{tools.every((tool) => tool.sources) ? <Globe /> : <Wrench />}</TraceIcon>
+          <TraceTitle>{title}</TraceTitle>
+          {description && <TraceDescription>{description}</TraceDescription>}
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <Trace>
+          {tools.map((tool) => <ToolStep key={tool.id} tool={tool} />)}
+        </Trace>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+
+  if (open || !sources.length) return group
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      {group}
+      <Sources sources={sources} />
     </div>
   )
 }
@@ -432,7 +477,7 @@ export function AgentPanel({
                               block.type === "text" ? <AssistantText key={blockIndex} text={block.text} references={references} />
                               : block.type === "steps" ? (
                                 <Trace key={block.tools[0].id}>
-                                  {block.tools.map((tool) => <ToolStep key={tool.id} tool={tool} />)}
+                                  <ToolGroup tools={block.tools} />
                                 </Trace>
                               ) : <div key={block.id} className="min-w-0">{block.node}</div>
                             )}

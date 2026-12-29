@@ -81,7 +81,7 @@ It takes `messages: AgentMessage[]`, controlled `prompt` and `onPromptChange` (a
 Messages have `{ id, role: "user" | "assistant", text, quote?, tools? }`. A user message's `quote`,
 `{ text, source, href? }`, is the text it is about, like a selection: it shows above the message as a Trace
 step titled with `source`, open at first. Consecutive assistant messages render as one
-turn, with adjacent tool steps grouped in one shadcn `Trace` and text between them splitting the list. Tools have
+turn, with adjacent tool steps grouped into one collapsible shadcn `Trace` (a single step renders directly) and text between them splitting the list. Tools have
 `{ id, name, label, status: "running" | "complete" | "error", output?, data? }`. `label` is the step title
 for the current status, worded as Trace expects: "Searching the web", "Searched the web", "Failed to search the web".
 
